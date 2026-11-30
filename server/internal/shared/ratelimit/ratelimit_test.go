@@ -3,6 +3,7 @@ package ratelimit
 import (
 	"encoding/json"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -152,5 +153,51 @@ func TestFailedOnlyIgnoresSuccesses(t *testing.T) {
 		if got := do("1"); got != want {
 			t.Fatalf("failure %d: got %d want %d", i, got, want)
 		}
+	}
+}
+
+func TestCredentialFailuresOnlyCountsOnly401(t *testing.T) {
+	app := fiber.New()
+	app.Post("/", NewCredentialFailuresOnly(2, time.Hour, ipKey), func(c fiber.Ctx) error {
+		switch c.Get("X-Mode") {
+		case "ok":
+			return c.SendString("ok")
+		case "bad-body":
+			return c.SendStatus(400)
+		case "unverified":
+			return c.SendStatus(403)
+		case "db-down":
+			return c.SendStatus(500)
+		case "handler-err":
+			return fiber.ErrServiceUnavailable
+		}
+		return c.SendStatus(401)
+	})
+	do := func(ip, mode string) *http.Response {
+		req := httptest.NewRequest("POST", "/", strings.NewReader("{}"))
+		req.Header.Set("X-Test-IP", ip)
+		req.Header.Set("X-Mode", mode)
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+	for i := 0; i < 5; i++ {
+		for _, m := range []string{"ok", "bad-body", "unverified", "db-down", "handler-err"} {
+			do("1.1.1.1", m)
+		}
+	}
+	for i, want := range []int{401, 401, 429} {
+		resp := do("1.1.1.1", "wrong")
+		if resp.StatusCode != want {
+			t.Fatalf("failure %d: got %d want %d (only 401s may count)", i, resp.StatusCode, want)
+		}
+		if want == 429 && resp.Header.Get("Retry-After") == "" {
+			t.Fatal("429 must carry Retry-After")
+		}
+	}
+	if got := do("2.2.2.2", "wrong").StatusCode; got != 401 {
+		t.Fatalf("other key must be unaffected, got %d", got)
 	}
 }

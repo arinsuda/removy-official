@@ -253,7 +253,7 @@ func TestResetOnUnverifiedAccountWipesPlantedCredentials(t *testing.T) {
 	e := newEnv(t)
 	uid := e.squat("attacker-pass1")
 	e.seedGoogleIdentity(uid, "atk-sub", "attacker@gmail.com")
-	if err := e.forgotAndReset(uid, victim, "victim-new-pw1"); err != nil {
+	if err := e.forgotAndReset(uid, victim, "renewed-Qx7-pw1"); err != nil {
 		t.Fatal(err)
 	}
 	if e.count(`SELECT count(*) FROM user_identities WHERE user_id = ?`, uid) != 0 {
@@ -262,7 +262,7 @@ func TestResetOnUnverifiedAccountWipesPlantedCredentials(t *testing.T) {
 	if err := e.login(victim, "attacker-pass1"); err == nil {
 		t.Fatal("attacker password still works")
 	}
-	if err := e.login(victim, "victim-new-pw1"); err != nil {
+	if err := e.login(victim, "renewed-Qx7-pw1"); err != nil {
 		t.Fatalf("victim cannot log in: %v", err)
 	}
 }
