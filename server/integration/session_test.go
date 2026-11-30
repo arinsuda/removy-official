@@ -39,7 +39,7 @@ func (e *env) accessToken(uid uint, ver int) string {
 // reset performs a password reset as the mailbox owner (the claim that bumps the epoch).
 func (e *env) claimByReset(uid uint, email string) {
 	e.t.Helper()
-	if err := e.forgotAndReset(uid, email, "victim-new-pw1"); err != nil {
+	if err := e.forgotAndReset(uid, email, "renewed-Qx7-pw1"); err != nil {
 		e.t.Fatalf("claim: %v", err)
 	}
 }
