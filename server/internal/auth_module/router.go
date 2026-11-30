@@ -56,7 +56,7 @@ func RegisterRoutes(router fiber.Router, db *gorm.DB, cfg *config.Config, m *mai
 	auth.Post("/login",
 		ratelimit.New(10, time.Minute, ipKey),
 		ratelimit.New(5, time.Minute, identifierIPKey),
-		ratelimit.NewFailedOnly(30, 15*time.Minute, identifierKey),
+		ratelimit.NewCredentialFailuresOnly(30, 15*time.Minute, identifierIPKey),
 		h.Login)
 	auth.Post("/refresh", ratelimit.New(60, time.Minute, ipKey), h.Refresh)
 	auth.Get("/session", ratelimit.New(sessionProbeRateMax, sessionProbeRateWindow, ipKey), h.GetSession)

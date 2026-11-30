@@ -92,3 +92,23 @@ func withID(id uint, email string) *user_module.User {
 	u.ID = id
 	return u
 }
+
+func TestLoginLookupOutageIsNotInvalidCredentials(t *testing.T) {
+	down := errors.New("connection refused")
+	svc := &Service{
+		findByEmail:    func(string) (*user_module.User, error) { return nil, down },
+		findByUsername: func(string) (*user_module.User, error) { return nil, down },
+	}
+	_, _, err := svc.Login(LoginRequest{Identifier: "a@b.test", Password: testPassword}, "", "")
+	if !errors.Is(err, down) || errors.Is(err, ErrUserNotFound) {
+		t.Fatalf("err = %v, want the lookup error (500), not ErrUserNotFound (401)", err)
+	}
+}
+
+func TestLoginUnknownUserStillInvalidCredentials(t *testing.T) {
+	svc := &Service{findByEmail: noUser, findByUsername: noUser}
+	_, _, err := svc.Login(LoginRequest{Identifier: "nobody", Password: testPassword}, "", "")
+	if !errors.Is(err, ErrUserNotFound) {
+		t.Fatalf("err = %v, want ErrUserNotFound", err)
+	}
+}

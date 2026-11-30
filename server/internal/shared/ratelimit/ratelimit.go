@@ -5,7 +5,9 @@ package ratelimit
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
@@ -30,6 +32,57 @@ func New(max int, window time.Duration, keyFn func(fiber.Ctx) string) fiber.Hand
 // only failed attempts consume the budget.
 func NewFailedOnly(max int, window time.Duration, keyFn func(fiber.Ctx) string) fiber.Handler {
 	return build(max, window, keyFn, true)
+}
+
+// NewCredentialFailuresOnly counts only 401 responses (credential failures) for
+// keyFn(c) in a fixed window. Malformed requests (400), unverified accounts (403)
+// and server errors (5xx, handler errors) are not counted, so an outage cannot
+// lock users out after it ends. An empty key skips limiting.
+func NewCredentialFailuresOnly(max int, window time.Duration, keyFn func(fiber.Ctx) string) fiber.Handler {
+	type bucket struct {
+		count int
+		reset time.Time
+	}
+	var mu sync.Mutex
+	hits := map[string]*bucket{}
+	return func(c fiber.Ctx) error {
+		key := strings.Clone(keyFn(c))
+		if key == "" {
+			return c.Next()
+		}
+		now := time.Now()
+		mu.Lock()
+		b, ok := hits[key]
+		if ok && !now.Before(b.reset) {
+			delete(hits, key)
+			ok = false
+		}
+		if len(hits) > 100_000 {
+			for k, v := range hits {
+				if !now.Before(v.reset) {
+					delete(hits, k)
+				}
+			}
+		}
+		blocked := ok && b.count >= max
+		mu.Unlock()
+		if blocked {
+			c.Set(fiber.HeaderRetryAfter, strconv.Itoa(int(time.Until(b.reset).Seconds())+1))
+			return c.Status(fiber.StatusTooManyRequests).JSON(fiber.Map{"code": "RATE_LIMITED", "error": "too many requests"})
+		}
+		err := c.Next()
+		if err == nil && c.Response().StatusCode() == fiber.StatusUnauthorized {
+			mu.Lock()
+			b, ok := hits[key]
+			if !ok || !time.Now().Before(b.reset) {
+				b = &bucket{reset: time.Now().Add(window)}
+				hits[key] = b
+			}
+			b.count++
+			mu.Unlock()
+		}
+		return err
+	}
 }
 
 func build(max int, window time.Duration, keyFn func(fiber.Ctx) string, failedOnly bool) fiber.Handler {

@@ -225,8 +225,16 @@ func (s *Service) Login(req LoginRequest, userAgent, ip string) (*TokenPair, *us
 	req.Identifier = strings.TrimSpace(req.Identifier)
 	user, err := s.lookupEmail(req.Identifier)
 	if err != nil {
+		emailErr := err
 		user, err = s.lookupUsername(req.Identifier)
 		if err != nil {
+			// A lookup failure that is not "not found" (DB outage) must not look like bad credentials:
+			// it becomes a 500, which the login failure limiter does not count.
+			for _, e := range []error{emailErr, err} {
+				if !errors.Is(e, ErrUserNotFound) && !errors.Is(e, user_module.ErrUserNotFound) && !errors.Is(e, gorm.ErrRecordNotFound) {
+					return nil, nil, fmt.Errorf("login lookup: %w", e)
+				}
+			}
 			// No local user: try the linked remote platform (provisions + links on success).
 			// Any remote failure is treated as invalid credentials.
 			if s.loginFallback == nil || !strings.Contains(req.Identifier, "@") {
